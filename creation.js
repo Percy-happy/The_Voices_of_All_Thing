@@ -13,11 +13,23 @@ let timerInterval;
 // 乐器和音域设置
 let currentInstrument = 'piano';
 const pitchRanges = {
-    piano: { min: 27.5, max: 4186.01 },
-    violin: { min: 196.0, max: 3520.0 },
-    guitar: { min: 82.41, max: 1318.51 },
-    saxophone: { min: 164.81, max: 880.0 }
+    piano: { min: 27.5, max: 4186.01, name: '钢琴音域' },
+    violin: { min: 196.0, max: 3520.0, name: '小提琴音域' },
+    guitar: { min: 82.41, max: 1318.51, name: '吉他音域' },
+    saxophone: { min: 164.81, max: 880.0, name: '萨克斯音域' },
+    all: { min: 0, max: 20000, name: '全音域' }
 };
+
+// 获取当前音域设置
+function getCurrentPitchRange(instrument) {
+    // 从localStorage获取用户设置的音域范围
+    const selectedRange = JSON.parse(localStorage.getItem('selectedPitchRange'));
+    if (selectedRange) {
+        return selectedRange;
+    }
+    // 如果没有用户设置，返回乐器默认音域
+    return pitchRanges[instrument] || pitchRanges.all;
+}
 
 // 录音数据
 const recordedNotes = [];
@@ -38,8 +50,16 @@ const noteCountElement = document.getElementById('noteCount');
 const noteListElement = document.getElementById('noteList');
 const instrumentButtons = document.querySelectorAll('.instrument-btn');
 
+// 跟踪init函数是否已经被调用过
+let isInitialized = false;
+
 // 初始化
 function init() {
+    // 如果已经初始化过，则直接返回，避免重复绑定事件
+    if (isInitialized) {
+        return;
+    }
+    
     // 乐器选择事件
     instrumentButtons.forEach(btn => {
         btn.addEventListener('click', () => {
@@ -74,6 +94,9 @@ function init() {
 
     // 初始化图表
     drawFrequencyChart();
+    
+    // 标记为已初始化
+    isInitialized = true;
 }
 
 // 开始录音
@@ -142,7 +165,7 @@ function playRecording() {
     
     let currentNoteIndex = 0;
     
-    function playNextNote() {
+    async function playNextNote() {
         if (currentNoteIndex >= recordedNotes.length || !isPlaying) {
             isPlaying = false;
             playRecordBtn.disabled = false;
@@ -150,7 +173,7 @@ function playRecording() {
         }
         
         const note = recordedNotes[currentNoteIndex];
-        playSound(note.frequency, note.volume, note.instrument);
+        await playSound(note.frequency, note.volume, note.instrument);
         
         currentNoteIndex++;
         setTimeout(playNextNote, 100); // 每个音符间隔100ms
@@ -219,8 +242,8 @@ function calculateFrequencyAndVolume() {
     const frequency = (maxVolumeIndex * sampleRate) / (2 * bufferLength);
     
     // 映射到当前乐器的音域
-    const range = pitchRanges[currentInstrument];
-    const mappedFrequency = Math.max(range.min, Math.min(range.max, frequency));
+        const range = getCurrentPitchRange(currentInstrument);
+        const mappedFrequency = Math.max(range.min, Math.min(range.max, frequency));
     
     return {
         frequency: Math.round(mappedFrequency * 100) / 100,
@@ -242,9 +265,14 @@ function recordNote(frequency, volume) {
 }
 
 // 播放声音
-function playSound(frequency, volume, instrument = currentInstrument) {
+async function playSound(frequency, volume, instrument = currentInstrument) {
     if (!audioContext) {
         audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    
+    // 检查并恢复音频上下文状态
+    if (audioContext.state === 'suspended') {
+        await audioContext.resume();
     }
     
     // 创建振荡器和增益节点
@@ -306,7 +334,7 @@ function drawFrequencyChart() {
         ctx.stroke();
         
         // 绘制Y轴标签（频率）
-        const range = pitchRanges[currentInstrument];
+        const range = getCurrentPitchRange(currentInstrument);
         const freq = Math.round(range.min + (range.max - range.min) * (1 - i / 10));
         ctx.fillStyle = '#666';
         ctx.font = '12px Arial';
@@ -372,9 +400,9 @@ function drawFrequencyChart() {
     
     // 绘制记录的音符
     ctx.fillStyle = 'rgba(255, 152, 0, 0.6)';
-    recordedNotes.forEach(note => {
-        const range = pitchRanges[note.instrument];
-        const yRatio = (range.max - note.frequency) / (range.max - note.min);
+  recordedNotes.forEach(note => {
+            const range = getCurrentPitchRange(note.instrument);
+            const yRatio = (range.max - note.frequency) / (range.max - range.min);
         const xRatio = note.volume / 100;
         
         const x = xRatio * width;
@@ -400,8 +428,8 @@ function handleChartClick(event) {
     const yRatio = y / height;
     
     const volume = Math.round(xRatio * 100);
-    const range = pitchRanges[currentInstrument];
-    const frequency = Math.round(range.min + (range.max - range.min) * (1 - yRatio));
+        const range = getCurrentPitchRange(currentInstrument);
+        const frequency = Math.round(range.min + (range.max - range.min) * (1 - yRatio));
     
     // 播放对应的声音
     playSound(frequency, volume);
@@ -430,17 +458,25 @@ function updateVolumeDisplay(volume) {
     currentVolumeElement.textContent = Math.round(volume) + '%';
 }
 
+// 计时器相关变量
+let timerFrameId;
+
 // 启动计时器
 function startTimer() {
-    timerInterval = setInterval(() => {
+    function updateTimer() {
         recordingDuration = Date.now() - startTime;
         updateDurationDisplay(recordingDuration);
-    }, 100);
+        timerFrameId = requestAnimationFrame(updateTimer);
+    }
+    updateTimer();
 }
 
 // 停止计时器
 function stopTimer() {
-    clearInterval(timerInterval);
+    if (timerFrameId) {
+        cancelAnimationFrame(timerFrameId);
+        timerFrameId = null;
+    }
 }
 
 // 更新时长显示
@@ -480,7 +516,7 @@ function updateNoteList() {
 }
 
 // 保存录音
-function saveRecording() {
+async function saveRecording() {
     if (recordedNotes.length === 0) return;
     
     // 创建录音数据对象
@@ -496,7 +532,7 @@ function saveRecording() {
     saveJSON(recordingData, 'music_recording.json');
     
     // 生成并保存音频文件
-    generateAndSaveAudio();
+    await generateAndSaveAudio();
 }
 
 // 保存JSON数据为文件
@@ -507,11 +543,17 @@ function saveJSON(data, filename) {
 }
 
 // 生成并保存音频文件
-function generateAndSaveAudio() {
+async function generateAndSaveAudio() {
     if (recordedNotes.length === 0) return;
     
     // 创建音频上下文
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    
+    // 检查并恢复音频上下文状态
+    if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+    }
+    
     const destination = audioCtx.createMediaStreamDestination();
     
     // 计算总时长
@@ -599,3 +641,11 @@ function exitCreation() {
 
 // 页面加载完成后初始化
 document.addEventListener('DOMContentLoaded', init);
+
+// 添加localStorage监听器以实现设置同步
+window.addEventListener('storage', (e) => {
+    if (e.key === 'selectedPitchRange') {
+        // 音域设置已更改，无需额外操作，因为getCurrentPitchRange会自动获取最新设置
+        console.log('音域设置已更新');
+    }
+});

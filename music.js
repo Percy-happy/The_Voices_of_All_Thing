@@ -260,10 +260,13 @@ function stopAudio() {
     stopTimer();
 }
 
+// 计时器相关变量
+let timerFrameId;
+
 // 开始计时器
 function startTimer() {
     startTime = Date.now();
-    timerInterval = setInterval(updateTimer, 100);
+    updateTimer();
 }
 
 // 更新计时器
@@ -275,13 +278,18 @@ function updateTimer() {
     
     document.getElementById('timer').textContent = 
         `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
+    
+    // 如果正在录音或播放，继续更新计时器
+    if (isRecording || isPlaying) {
+        timerFrameId = requestAnimationFrame(updateTimer);
+    }
 }
 
 // 停止计时器
 function stopTimer() {
-    if (timerInterval) {
-        clearInterval(timerInterval);
-        timerInterval = null;
+    if (timerFrameId) {
+        cancelAnimationFrame(timerFrameId);
+        timerFrameId = null;
     }
 }
 
@@ -308,6 +316,11 @@ function saveRecording() {
     saveRecordingToStorage(recording);
     
     alert('录音已保存');
+    
+    // 如果当前在音乐列表页面，更新列表显示
+    if (window.location.pathname.includes('music.html')) {
+        displayRecordings();
+    }
 }
 
 // 删除录音
@@ -366,6 +379,11 @@ async function toggleMicTest() {
             
             // 创建音频上下文
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            
+            // 检查并恢复音频上下文状态
+            if (audioContext.state === 'suspended') {
+                await audioContext.resume();
+            }
             
             // 创建音频分析器
             analyser = audioContext.createAnalyser();
