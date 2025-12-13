@@ -172,8 +172,13 @@ async function toggleRecording() {
             // 请求麦克风权限
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             
-            // 创建媒体记录器
-            mediaRecorder = new MediaRecorder(stream);
+            // 创建媒体记录器，指定最佳音质设置
+            const options = {
+                audioBitsPerSecond: 128000, // 128kbps比特率
+                mimeType: 'audio/webm;codecs=opus' // 使用Opus编码，提供更好的音质
+            };
+            
+            mediaRecorder = new MediaRecorder(stream, options);
             audioChunks = [];
             
             // 记录数据可用事件
@@ -184,8 +189,18 @@ async function toggleRecording() {
             };
             
             // 记录停止事件
-            mediaRecorder.onstop = () => {
-                audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+            mediaRecorder.onstop = async () => {
+                // 创建原始Blob
+                const originalBlob = new Blob(audioChunks, { type: options.mimeType });
+                
+                try {
+                    // 使用AudioContext转换为WAV格式，确保音质
+                    audioBlob = await convertToWav(originalBlob);
+                } catch (error) {
+                    console.error('转换为WAV失败，使用原始格式:', error);
+                    audioBlob = originalBlob;
+                }
+                
                 audioElement.src = URL.createObjectURL(audioBlob);
                 playBtn.disabled = false;
                 stopBtn.disabled = true;
@@ -332,6 +347,87 @@ function deleteRecording() {
         document.getElementById('playBtn').disabled = true;
         document.getElementById('stopBtn').disabled = true;
         alert('录音已删除');
+    }
+}
+
+// 将音频转换为WAV格式
+async function convertToWav(blob) {
+    return new Promise((resolve, reject) => {
+        // 创建AudioContext
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)({
+            sampleRate: 44100 // 设置标准采样率
+        });
+        
+        // 创建FileReader读取Blob
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                // 解码音频数据
+                const arrayBuffer = await audioContext.decodeAudioData(e.target.result);
+                
+                // 创建WAV格式数据
+                const wav = encodeWAV(arrayBuffer);
+                
+                // 创建WAV Blob
+                const wavBlob = new Blob([wav], { type: 'audio/wav' });
+                
+                // 关闭AudioContext
+                audioContext.close();
+                
+                resolve(wavBlob);
+            } catch (error) {
+                reject(error);
+            }
+        };
+        
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(blob);
+    });
+}
+
+// 编码为WAV格式
+function encodeWAV(audioBuffer) {
+    const numOfChan = audioBuffer.numberOfChannels;
+    const length = audioBuffer.length * numOfChan * 2 + 44;
+    const buffer = new ArrayBuffer(length);
+    const view = new DataView(buffer);
+    
+    // WAV头信息
+    writeString(view, 0, 'RIFF');
+    view.setUint32(4, length - 8, true);
+    writeString(view, 8, 'WAVE');
+    writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numOfChan, true);
+    view.setUint32(24, audioBuffer.sampleRate, true);
+    view.setUint32(28, audioBuffer.sampleRate * numOfChan * 2, true);
+    view.setUint16(32, numOfChan * 2, true);
+    view.setUint16(34, 16, true);
+    writeString(view, 36, 'data');
+    view.setUint32(40, length - 44, true);
+    
+    // 写入音频数据
+    floatTo16BitPCM(view, 44, audioBuffer.getChannelData(0));
+    if (numOfChan === 2) {
+        floatTo16BitPCM(view, 44 + audioBuffer.length * 2, audioBuffer.getChannelData(1));
+    }
+    
+    return buffer;
+}
+
+// 写入字符串到DataView
+function writeString(view, offset, string) {
+    for (let i = 0; i < string.length; i++) {
+        view.setUint8(offset + i, string.charCodeAt(i));
+    }
+}
+
+// 将float32音频数据转换为16位PCM
+function floatTo16BitPCM(output, offset, input) {
+    for (let i = 0; i < input.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, input[i]));
+        output.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
     }
 }
 

@@ -163,22 +163,40 @@ function playRecording() {
     isPlaying = true;
     playRecordBtn.disabled = true;
     
+    // 确保音符按时间顺序播放
+    const sortedNotes = [...recordedNotes].sort((a, b) => a.timestamp - b.timestamp);
+    
+    // 播放第一个音符
     let currentNoteIndex = 0;
+    const startTime = Date.now();
     
     async function playNextNote() {
-        if (currentNoteIndex >= recordedNotes.length || !isPlaying) {
+        if (currentNoteIndex >= sortedNotes.length || !isPlaying) {
             isPlaying = false;
             playRecordBtn.disabled = false;
             return;
         }
         
-        const note = recordedNotes[currentNoteIndex];
-        await playSound(note.frequency, note.volume, note.instrument);
+        const note = sortedNotes[currentNoteIndex];
         
-        currentNoteIndex++;
-        setTimeout(playNextNote, 100); // 每个音符间隔100ms
+        // 计算当前时间与录音开始时间的差值
+        const elapsedTime = Date.now() - startTime;
+        
+        // 计算下一个音符应该播放的时间
+        if (elapsedTime >= note.timestamp) {
+            // 播放音符，使用平滑过渡
+            await playSound(note.frequency, note.volume, note.instrument, note.duration || 600);
+            
+            currentNoteIndex++;
+        }
+        
+        // 继续检查下一个音符
+        if (isPlaying) {
+            requestAnimationFrame(playNextNote);
+        }
     }
     
+    // 开始播放
     playNextNote();
 }
 
@@ -253,11 +271,21 @@ function calculateFrequencyAndVolume() {
 
 // 记录音符
 function recordNote(frequency, volume) {
+    // 计算当前时间戳
+    const currentTimestamp = Date.now() - startTime;
+    
+    // 添加最小间隔检查（100毫秒），避免音符过于密集
+    const lastNote = recordedNotes[recordedNotes.length - 1];
+    if (lastNote && (currentTimestamp - lastNote.timestamp) < 100) {
+        return; // 跳过太密集的音符
+    }
+    
     const note = {
-        timestamp: Date.now() - startTime,
+        timestamp: currentTimestamp,
         frequency: frequency,
         volume: volume,
-        instrument: currentInstrument
+        instrument: currentInstrument,
+        duration: 500 + Math.random() * 200 // 随机持续时间500-700毫秒，使播放更自然
     };
     
     recordedNotes.push(note);
@@ -265,7 +293,7 @@ function recordNote(frequency, volume) {
 }
 
 // 播放声音
-async function playSound(frequency, volume, instrument = currentInstrument) {
+async function playSound(frequency, volume, instrument = currentInstrument, duration = 500) {
     if (!audioContext) {
         audioContext = new (window.AudioContext || window.webkitAudioContext)();
     }
@@ -297,12 +325,18 @@ async function playSound(frequency, volume, instrument = currentInstrument) {
     }
     
     oscillator.type = oscillatorType;
+    
+    // 平滑频率变化
     oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
     
-    // 设置音量
+    // 设置音量，使用平滑过渡
     const volumeGain = (volume / 100) * 0.3; // 限制最大音量
-    gainNode.gain.setValueAtTime(volumeGain, audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.5);
+    gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+    gainNode.gain.linearRampToValueAtTime(volumeGain, audioContext.currentTime + 0.05); // 50ms的淡入
+    
+    // 根据持续时间设置淡出
+    const durationSeconds = duration / 1000;
+    gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + durationSeconds);
     
     // 连接节点
     oscillator.connect(gainNode);
@@ -310,7 +344,7 @@ async function playSound(frequency, volume, instrument = currentInstrument) {
     
     // 播放声音
     oscillator.start();
-    oscillator.stop(audioContext.currentTime + 0.5);
+    oscillator.stop(audioContext.currentTime + durationSeconds + 0.1); // 添加一点缓冲
 }
 
 // 绘制频率图表
@@ -546,8 +580,11 @@ function saveJSON(data, filename) {
 async function generateAndSaveAudio() {
     if (recordedNotes.length === 0) return;
     
-    // 创建音频上下文
-    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    // 创建音频上下文，设置高质量参数
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)({
+        sampleRate: 44100, // 设置标准采样率
+        latencyHint: 'interactive' // 低延迟设置
+    });
     
     // 检查并恢复音频上下文状态
     if (audioCtx.state === 'suspended') {
@@ -555,12 +592,15 @@ async function generateAndSaveAudio() {
     }
     
     const destination = audioCtx.createMediaStreamDestination();
+      
+    // 确保音符按时间顺序播放
+    const sortedNotes = [...recordedNotes].sort((a, b) => a.timestamp - b.timestamp);
     
-    // 计算总时长
-    const totalDuration = recordedNotes[recordedNotes.length - 1].timestamp + 1000;
+    // 计算总时长（基于排序后的最后一个音符）
+    const totalDuration = sortedNotes.length > 0 ? sortedNotes[sortedNotes.length - 1].timestamp + 1500 : 1000;
     
     // 创建所有音符
-    recordedNotes.forEach(note => {
+    sortedNotes.forEach(note => {
         const oscillator = audioCtx.createOscillator();
         const gainNode = audioCtx.createGain();
         
@@ -582,12 +622,18 @@ async function generateAndSaveAudio() {
         }
         
         oscillator.type = oscillatorType;
+        
+        // 平滑频率变化
         oscillator.frequency.setValueAtTime(note.frequency, audioCtx.currentTime + (note.timestamp / 1000));
         
-        // 设置音量
+        // 设置音量，使用平滑过渡
         const volumeGain = (note.volume / 100) * 0.3;
-        gainNode.gain.setValueAtTime(volumeGain, audioCtx.currentTime + (note.timestamp / 1000));
-        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (note.timestamp / 1000) + 0.5);
+        gainNode.gain.setValueAtTime(0, audioCtx.currentTime + (note.timestamp / 1000));
+        gainNode.gain.linearRampToValueAtTime(volumeGain, audioCtx.currentTime + (note.timestamp / 1000) + 0.05); // 50ms的淡入
+        
+        // 根据音符持续时间设置淡出
+        const noteDuration = note.duration || 600; // 默认600毫秒
+        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (note.timestamp / 1000) + (noteDuration / 1000));
         
         // 连接节点
         oscillator.connect(gainNode);
@@ -595,11 +641,16 @@ async function generateAndSaveAudio() {
         
         // 播放声音
         oscillator.start(audioCtx.currentTime + (note.timestamp / 1000));
-        oscillator.stop(audioCtx.currentTime + (note.timestamp / 1000) + 0.5);
+        oscillator.stop(audioCtx.currentTime + (note.timestamp / 1000) + (noteDuration / 1000) + 0.1); // 添加一点缓冲
     });
     
-    // 录制音频
-    const mediaRecorder = new MediaRecorder(destination.stream);
+    // 录制音频，使用高质量设置
+    const options = {
+        audioBitsPerSecond: 128000, // 128kbps比特率
+        mimeType: 'audio/webm;codecs=opus' // 使用Opus编码
+    };
+    
+    const mediaRecorder = new MediaRecorder(destination.stream, options);
     const audioChunks = [];
     
     mediaRecorder.ondataavailable = event => {
@@ -608,9 +659,53 @@ async function generateAndSaveAudio() {
         }
     };
     
-    mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
-        downloadFile(audioBlob, 'music_recording.wav');
+    mediaRecorder.onstop = async () => {
+        // 创建原始Blob
+        const originalBlob = new Blob(audioChunks, { type: options.mimeType });
+        
+        try {
+            // 使用AudioContext转换为高质量WAV格式
+            const wavBlob = await convertToWav(originalBlob);
+            downloadFile(wavBlob, 'music_recording.wav');
+            
+            // 将录音保存到localStorage，以便在music.html中显示
+            saveRecordingToStorage(wavBlob);
+        } catch (error) {
+            console.error('转换为WAV失败，使用原始格式:', error);
+            downloadFile(originalBlob, 'music_recording.webm');
+            
+            // 将原始格式录音保存到localStorage
+            saveRecordingToStorage(originalBlob);
+        }
+    };
+
+    // 保存录音到localStorage
+    function saveRecordingToStorage(blob) {
+        // 从本地存储获取现有录音
+        let recordings = JSON.parse(localStorage.getItem('recordings')) || [];
+        
+        // 转换Blob为DataURL以便存储
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const recordingData = {
+                id: Date.now().toString(),
+                name: `创作音乐_${new Date().toLocaleString()}`,
+                duration: recordingDuration || (recordedNotes.length > 0 ? recordedNotes[recordedNotes.length - 1].timestamp + 1000 : 1000),
+                pitch: 'custom',
+                dataURL: e.target.result
+            };
+            
+            // 添加新录音
+            recordings.push(recordingData);
+            
+            // 保存回本地存储
+            localStorage.setItem('recordings', JSON.stringify(recordings));
+            
+            // 显示成功保存提示
+            alert('音乐已保存到录音列表！');
+        };
+        
+        reader.readAsDataURL(blob);
     };
     
     mediaRecorder.start();
@@ -619,6 +714,87 @@ async function generateAndSaveAudio() {
     setTimeout(() => {
         mediaRecorder.stop();
     }, totalDuration);
+}
+
+// 将音频转换为WAV格式
+async function convertToWav(blob) {
+    return new Promise((resolve, reject) => {
+        // 创建AudioContext
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)({
+            sampleRate: 44100 // 设置标准采样率
+        });
+        
+        // 创建FileReader读取Blob
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            try {
+                // 解码音频数据
+                const arrayBuffer = await audioContext.decodeAudioData(e.target.result);
+                
+                // 创建WAV格式数据
+                const wav = encodeWAV(arrayBuffer);
+                
+                // 创建WAV Blob
+                const wavBlob = new Blob([wav], { type: 'audio/wav' });
+                
+                // 关闭AudioContext
+                audioContext.close();
+                
+                resolve(wavBlob);
+            } catch (error) {
+                reject(error);
+            }
+        };
+        
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(blob);
+    });
+}
+
+// 编码为WAV格式
+function encodeWAV(audioBuffer) {
+    const numOfChan = audioBuffer.numberOfChannels;
+    const length = audioBuffer.length * numOfChan * 2 + 44;
+    const buffer = new ArrayBuffer(length);
+    const view = new DataView(buffer);
+    
+    // WAV头信息
+    writeString(view, 0, 'RIFF');
+    view.setUint32(4, length - 8, true);
+    writeString(view, 8, 'WAVE');
+    writeString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numOfChan, true);
+    view.setUint32(24, audioBuffer.sampleRate, true);
+    view.setUint32(28, audioBuffer.sampleRate * numOfChan * 2, true);
+    view.setUint16(32, numOfChan * 2, true);
+    view.setUint16(34, 16, true);
+    writeString(view, 36, 'data');
+    view.setUint32(40, length - 44, true);
+    
+    // 写入音频数据
+    floatTo16BitPCM(view, 44, audioBuffer.getChannelData(0));
+    if (numOfChan === 2) {
+        floatTo16BitPCM(view, 44 + audioBuffer.length * 2, audioBuffer.getChannelData(1));
+    }
+    
+    return buffer;
+}
+
+// 写入字符串到DataView
+function writeString(view, offset, string) {
+    for (let i = 0; i < string.length; i++) {
+        view.setUint8(offset + i, string.charCodeAt(i));
+    }
+}
+
+// 将float32音频数据转换为16位PCM
+function floatTo16BitPCM(output, offset, input) {
+    for (let i = 0; i < input.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, input[i]));
+        output.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+    }
 }
 
 // 下载文件
