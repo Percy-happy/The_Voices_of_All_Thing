@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的音乐 - 万物之声</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <header class="page-header">
+            <button class="back-button" onclick="goBack()">←</button>
+            <img src="image/logo.png" alt="万物之声 Logo" class="page-logo" width="80" height="60">
+            <h1 class="page-title">我的音乐</h1>
+        </header>
+        
+        <main class="content-area">
+            <div class="new-recording">
+                <a href="creation.html" class="menu-link" style="background-color: #32cd32;">
+                    <div class="menu-icon">+</div>
+                    <h2>new</h2>
+                    <span class="duration">0:00</span>
+                </a>
+            </div>
+            
+            <ul class="music-list" id="recordingsList">
+                <!-- 录音列表将通过JavaScript动态生成 -->
+            </ul>
+        </main>
+    </div>
+    
+    <script src="main.js"></script>
+    <script src="music.js"></script>
+    <script>
+        // 页面加载时显示录音列表
+        document.addEventListener('DOMContentLoaded', function() {
+            displayRecordings();
+        });
+        
+        // 显示录音列表
+        function displayRecordings() {
+            const recordingsList = document.getElementById('recordingsList');
+            const recordings = getRecordingsFromStorage();
+            
+            // 清空列表
+            recordingsList.innerHTML = '';
+            
+            // 如果没有录音，显示提示
+            if (recordings.length === 0) {
+                recordingsList.innerHTML = '<li style="text-align: center; padding: 20px; color: #666;">暂无录音，点击"new"开始创作</li>';
+                return;
+            }
+            
+            // 倒序显示录音（最新的在前）
+            const reversedRecordings = recordings.reverse();
+            
+            // 添加录音到列表
+            reversedRecordings.forEach((recording, index) => {
+                const li = document.createElement('li');
+                li.className = 'music-item';
+                
+                li.innerHTML = `
+                    <div class="music-info">
+                        <div class="music-name">${recording.name}</div>
+                        <div class="music-duration">${recording.duration}</div>
+                    </div>
+                    <div class="music-actions">
+                        <button class="control-button btn-play" onclick="playSavedRecording(${index})" style="padding: 8px 12px; font-size: 14px;">
+                            播放
+                        </button>
+                        <button class="control-button btn-stop" onclick="stopSavedRecording(${index})" disabled style="padding: 8px 12px; font-size: 14px;">
+                            停止
+                        </button>
+                        <button class="control-button" onclick="deleteSavedRecording(${index})" style="background-color: #ff6347; color: white; padding: 8px 12px; font-size: 14px;">
+                            删除
+                        </button>
+                    </div>
+                `;
+                
+                recordingsList.appendChild(li);
+            });
+        }
+        
+        // 播放已保存的录音
+        function playSavedRecording(index) {
+            const recordings = getRecordingsFromStorage().reverse();
+            const recording = recordings[index];
+            
+            // 停止所有其他播放
+            stopAllPlayback();
+            
+            // 创建音频元素
+            const audio = new Audio(recording.dataURL);
+            
+            // 保存音频元素到全局变量以便停止
+            window.currentAudio = audio;
+            
+            // 更新按钮状态
+            const buttons = document.querySelectorAll('.music-actions button');
+            const playBtn = buttons[index * 3];
+            const stopBtn = buttons[index * 3 + 1];
+            
+            playBtn.textContent = '暂停';
+            stopBtn.disabled = false;
+            
+            // 播放结束事件
+            audio.onended = () => {
+                playBtn.textContent = '播放';
+                stopBtn.disabled = true;
+                window.currentAudio = null;
+            };
+            
+            // 播放音频
+            audio.play();
+        }
+        
+        // 停止已保存的录音
+        function stopSavedRecording(index) {
+            if (window.currentAudio) {
+                window.currentAudio.pause();
+                window.currentAudio.currentTime = 0;
+                window.currentAudio = null;
+            }
+            
+            // 更新按钮状态
+            const buttons = document.querySelectorAll('.music-actions button');
+            const playBtn = buttons[index * 3];
+            const stopBtn = buttons[index * 3 + 1];
+            
+            playBtn.textContent = '播放';
+            stopBtn.disabled = true;
+        }
+        
+        // 停止所有播放
+        function stopAllPlayback() {
+            if (window.currentAudio) {
+                window.currentAudio.pause();
+                window.currentAudio.currentTime = 0;
+                window.currentAudio = null;
+            }
+            
+            // 重置所有按钮状态
+            const buttons = document.querySelectorAll('.music-actions button');
+            for (let i = 0; i < buttons.length; i += 3) {
+                buttons[i].textContent = '播放';
+                buttons[i + 1].disabled = true;
+            }
+        }
+        
+        // 删除已保存的录音
+        function deleteSavedRecording(index) {
+            if (confirm('确定要删除这个录音吗？')) {
+                let recordings = getRecordingsFromStorage();
+                // 反转索引以匹配显示顺序
+                const actualIndex = recordings.length - 1 - index;
+                
+                // 删除录音
+                recordings.splice(actualIndex, 1);
+                
+                // 保存回本地存储
+                localStorage.setItem('recordings', JSON.stringify(recordings));
+                
+                // 更新列表
+                displayRecordings();
+            }
+        }
+    </script>
+</body>
+</html>

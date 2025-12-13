@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设置 - 万物之声</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <header class="page-header">
+            <button class="back-button" onclick="goBack()">←</button>
+            <img src="image/logo.png" alt="万物之声 Logo" class="page-logo" width="80" height="60">
+            <h1 class="page-title">设置</h1>
+        </header>
+        
+        <main class="content-area">
+            <div class="setting-item">
+                <div class="setting-label" onclick="selectPitchRange('piano')">
+                    <span class="setting-icon">🎹</span>
+                    <span>音域</span>
+                </div>
+                <div class="setting-actions">
+                    <span class="setting-value">?-?</span>
+                    <div class="action-buttons">
+                        <button class="action-button btn-custom" onclick="customizePitchRange('piano')">⚙️</button>
+                        <button class="action-button btn-reset" onclick="resetPitchRange('piano')">↺</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label" onclick="selectPitchRange('violin')">
+                    <span class="setting-icon">🎻</span>
+                    <span>音域</span>
+                </div>
+                <div class="setting-actions">
+                    <span class="setting-value">?-?</span>
+                    <div class="action-buttons">
+                        <button class="action-button btn-custom" onclick="customizePitchRange('violin')">⚙️</button>
+                        <button class="action-button btn-reset" onclick="resetPitchRange('violin')">↺</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label" onclick="selectPitchRange('guitar')">
+                    <span class="setting-icon">🎸</span>
+                    <span>音域</span>
+                </div>
+                <div class="setting-actions">
+                    <span class="setting-value">?-?</span>
+                    <div class="action-buttons">
+                        <button class="action-button btn-custom" onclick="customizePitchRange('guitar')">⚙️</button>
+                        <button class="action-button btn-reset" onclick="resetPitchRange('guitar')">↺</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="setting-item">
+                <div class="setting-label" onclick="selectPitchRange('saxophone')">
+                    <span class="setting-icon">🎷</span>
+                    <span>音域</span>
+                </div>
+                <div class="setting-actions">
+                    <span class="setting-value">?-?</span>
+                    <div class="action-buttons">
+                        <button class="action-button btn-custom" onclick="customizePitchRange('saxophone')">⚙️</button>
+                        <button class="action-button btn-reset" onclick="resetPitchRange('saxophone')">↺</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="setting-item" onclick="selectAllPitchRanges()">
+                <div class="setting-label">
+                    <span class="setting-icon">🎵</span>
+                    <span>所有音域</span>
+                </div>
+                <span class="setting-value">?-?</span>
+            </div>
+            
+
+        </main>
+    </div>
+    
+    <script src="main.js"></script>
+    <script src="settings.js"></script>
+</body>
+</html>
